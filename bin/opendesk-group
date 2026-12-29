@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+exec "${NODE:-node}" \
+  --import "$ROOT/node_modules/tsx/dist/loader.mjs" \
+  "$ROOT/src/cli.ts" "$@"

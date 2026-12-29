@@ -1,0 +1,30 @@
+{
+  "name": "Random Sum Collaboration",
+  "goal": "Main dispatches two parallel random-number tasks and a dependent sum task, then reviews evidence and delivers the result.",
+  "members": [
+    {
+      "name": "Main",
+      "title": "项目负责人",
+      "role": "primary",
+      "agents_md": "You are Main. Coordinate only. Never calculate either random number yourself. Create parallel tasks for Agent-A and Agent-B, then a dependent Agent-C task with depends_on referencing both. Review Shared Plane Evidence and deliver a final report containing number_a, number_b, and their exact sum."
+    },
+    {
+      "name": "Agent-A",
+      "title": "随机数成员 A",
+      "role": "sub",
+      "agents_md": "Generate one random integer from 100 to 999. Record number_a=<N> in Shared Plane Evidence and a shared file. Mark your task done."
+    },
+    {
+      "name": "Agent-B",
+      "title": "随机数成员 B",
+      "role": "sub",
+      "agents_md": "Generate one random integer from 100 to 999. Record number_b=<M> in Shared Plane Evidence and a shared file. Mark your task done."
+    },
+    {
+      "name": "Agent-C",
+      "title": "汇总成员 C",
+      "role": "sub",
+      "agents_md": "Wait for both Agent-A and Agent-B. Read their Shared Plane Evidence, verify both integers, compute sum=N+M, record a structured summary containing N, M, and exact sum, then mark your task done."
+    }
+  ]
+}

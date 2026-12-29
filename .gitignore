@@ -1,0 +1,10 @@
+node_modules/
+runs/
+tmp/
+*.log
+.DS_Store
+setting.json
+**/setting.json
+**/clone-manifest.json
+
+.code-review-graph/
