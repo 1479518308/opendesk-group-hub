@@ -89,7 +89,10 @@ async function main() {
 
   await fs.access(path.join(taskSource, 'task.toml'));
   await copyTree(taskSource, task);
-  await copyTree(taskSource, workspace);
+  // Harbor builds the task container's /app from task/environment, not from
+  // the task metadata directory itself. Keep Goal Plus on that exact input
+  // tree so the later verifier sees the files the Flow actually changed.
+  await copyTree(path.join(task, 'environment'), workspace);
 
   const clone = await run(group, [
     'clone',
@@ -108,7 +111,7 @@ async function main() {
     '--config-dir', config,
     '--flow-id', manifest.runFlowId,
     '--workspace', workspace,
-    '--prompt-file', promptFile,
+    '--prompt-file', path.join(task, 'instruction.md'),
     '--out', groupOut,
     '--mode', args.mode ?? 'explicit',
     '--until', args.until ?? 'delivered',
@@ -116,7 +119,7 @@ async function main() {
   ]);
   if (runResult.code !== 0) throw new Error(`opendesk-group run failed (${runResult.code})`);
 
-  await copyWorkspaceIntoTask(workspace, task);
+  await copyWorkspaceIntoTask(workspace, path.join(task, 'environment'));
   await fs.mkdir(jobs, { recursive: true });
   const verify = await run(harbor, [
     'run',
