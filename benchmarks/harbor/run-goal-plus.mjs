@@ -1,0 +1,148 @@
+#!/usr/bin/env node
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+
+function parseArgs(argv) {
+  const args = {};
+  for (let index = 0; index < argv.length; index += 1) {
+    const item = argv[index];
+    if (!item.startsWith('--')) continue;
+    const key = item.slice(2);
+    const value = argv[index + 1];
+    if (!value || value.startsWith('--')) throw new Error(`missing value for --${key}`);
+    args[key] = value;
+    index += 1;
+  }
+  return args;
+}
+
+function required(args, key, fallback) {
+  const value = args[key] ?? fallback;
+  if (!value) throw new Error(`missing --${key}`);
+  return path.resolve(value);
+}
+
+function run(command, argv, options = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, argv, {
+      cwd: options.cwd ?? repoRoot,
+      env: { ...process.env, ...(options.env ?? {}) },
+      stdio: 'inherit',
+    });
+    child.once('error', reject);
+    child.once('exit', (code, signal) => {
+      resolve({ code: code ?? 1, signal });
+    });
+  });
+}
+
+async function copyTree(source, target) {
+  await fs.rm(target, { recursive: true, force: true });
+  await fs.mkdir(target, { recursive: true });
+  await fs.cp(source, target, { recursive: true, force: true });
+}
+
+async function copyWorkspaceIntoTask(workspace, task) {
+  const entries = await fs.readdir(workspace, { withFileTypes: true });
+  for (const entry of entries) {
+    if (entry.name === '.git' || entry.name === '.harbor-input-seeded') continue;
+    await fs.cp(
+      path.join(workspace, entry.name),
+      path.join(task, entry.name),
+      { recursive: true, force: true },
+    );
+  }
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  const taskSource = required(args, 'task');
+  const sourceConfig = required(
+    args,
+    'source-config',
+    process.env.OPENDESK_CONFIG_DIR ?? path.join(os.homedir(), '.opendesk'),
+  );
+  const opendesk = required(
+    args,
+    'opendesk',
+    process.env.OPENDESK_PATH ?? path.resolve(repoRoot, '../OpenDesk'),
+  );
+  const flowId = args['flow-id'];
+  if (!flowId) throw new Error('missing --flow-id');
+
+  const runRoot = path.resolve(
+    args['run-dir'] ?? await fs.mkdtemp(path.join(os.tmpdir(), 'opendesk-group-hub-harbor-')),
+  );
+  const task = path.join(runRoot, 'task');
+  const workspace = path.join(runRoot, 'workspace');
+  const config = path.join(runRoot, 'config');
+  const groupOut = path.join(runRoot, 'group-run');
+  const jobs = path.resolve(args['jobs-dir'] ?? path.join(runRoot, 'jobs'));
+  const promptFile = path.join(workspace, 'instruction.md');
+  const group = path.join(repoRoot, 'bin', 'opendesk-group');
+  const harbor = args.harbor ?? process.env.HARBOR_BIN ?? '/data/disk/yiyanzhi/tb41/harbor';
+
+  await fs.access(path.join(taskSource, 'task.toml'));
+  await copyTree(taskSource, task);
+  await copyTree(taskSource, workspace);
+
+  const clone = await run(group, [
+    'clone',
+    '--source-config', sourceConfig,
+    '--flow-id', flowId,
+    '--out', config,
+    '--workspace', workspace,
+    '--memory', 'reset',
+  ]);
+  if (clone.code !== 0) throw new Error(`opendesk-group clone failed (${clone.code})`);
+
+  const manifest = JSON.parse(await fs.readFile(path.join(config, 'clone-manifest.json'), 'utf8'));
+  const runResult = await run(group, [
+    'run',
+    '--opendesk', opendesk,
+    '--config-dir', config,
+    '--flow-id', manifest.runFlowId,
+    '--workspace', workspace,
+    '--prompt-file', promptFile,
+    '--out', groupOut,
+    '--mode', args.mode ?? 'explicit',
+    '--until', args.until ?? 'delivered',
+    '--timeout', args.timeout ?? '1800',
+  ]);
+  if (runResult.code !== 0) throw new Error(`opendesk-group run failed (${runResult.code})`);
+
+  await copyWorkspaceIntoTask(workspace, task);
+  await fs.mkdir(jobs, { recursive: true });
+  const verify = await run(harbor, [
+    'run',
+    '--path', task,
+    '--agent', 'nop',
+    '--jobs-dir', jobs,
+    '-k', '1',
+    '-n', '1',
+  ], { cwd: path.dirname(harbor) });
+
+  const result = {
+    task: taskSource,
+    flowId: manifest.runFlowId,
+    runDir: runRoot,
+    trajectory: path.join(groupOut, 'trajectory.json'),
+    jobs,
+    harborExitCode: verify.code,
+    harborSignal: verify.signal,
+  };
+  await fs.writeFile(path.join(runRoot, 'result.json'), `${JSON.stringify(result, null, 2)}\n`);
+  process.stdout.write(`group-hub run: ${runRoot}\n`);
+  process.stdout.write(`harbor verifier exit: ${verify.code}\n`);
+  process.exitCode = verify.code;
+}
+
+main().catch((error) => {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
+});
