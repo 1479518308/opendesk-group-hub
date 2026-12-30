@@ -59,6 +59,45 @@ async function copyWorkspaceIntoTask(workspace, task) {
   }
 }
 
+async function findFiles(root, names, result = []) {
+  let entries;
+  try {
+    entries = await fs.readdir(root, { withFileTypes: true });
+  } catch {
+    return result;
+  }
+  for (const entry of entries) {
+    const file = path.join(root, entry.name);
+    if (entry.isDirectory()) await findFiles(file, names, result);
+    else if (names.has(entry.name)) result.push(file);
+  }
+  return result;
+}
+
+async function readVerifierSummary(jobs) {
+  const files = await findFiles(jobs, new Set(['ctrf.json', 'reward-details.json', 'reward.json', 'reward.txt']));
+  const latest = (name) => files
+    .filter((file) => path.basename(file) === name)
+    .sort()
+    .at(-1);
+  const readJson = async (file) => {
+    if (!file) return undefined;
+    try { return JSON.parse(await fs.readFile(file, 'utf8')); } catch { return undefined; }
+  };
+  const ctrf = await readJson(latest('ctrf.json'));
+  const details = await readJson(latest('reward-details.json'));
+  const rewardJson = await readJson(latest('reward.json'));
+  const summary = ctrf?.results?.summary;
+  return {
+    reward: details?.reward?.score ?? rewardJson?.reward,
+    total: summary?.tests,
+    passed: summary?.passed,
+    failed: summary?.failed,
+    rewardDetails: latest('reward-details.json'),
+    ctrf: latest('ctrf.json'),
+  };
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const taskSource = required(args, 'task');
@@ -119,6 +158,14 @@ async function main() {
   ]);
   if (runResult.code !== 0) throw new Error(`opendesk-group run failed (${runResult.code})`);
 
+  const inspect = await run(group, [
+    'inspect',
+    '--run-dir', groupOut,
+    '--assert-collab',
+    '--format', 'markdown',
+  ]);
+  if (inspect.code !== 0) throw new Error(`opendesk-group inspect failed (${inspect.code})`);
+
   await copyWorkspaceIntoTask(workspace, path.join(task, 'environment'));
   await fs.mkdir(jobs, { recursive: true });
   const verify = await run(harbor, [
@@ -129,6 +176,7 @@ async function main() {
     '-k', '1',
     '-n', '1',
   ], { cwd: path.dirname(harbor) });
+  const verification = await readVerifierSummary(jobs);
 
   const result = {
     task: taskSource,
@@ -138,10 +186,14 @@ async function main() {
     jobs,
     harborExitCode: verify.code,
     harborSignal: verify.signal,
+    verification,
   };
   await fs.writeFile(path.join(runRoot, 'result.json'), `${JSON.stringify(result, null, 2)}\n`);
   process.stdout.write(`group-hub run: ${runRoot}\n`);
   process.stdout.write(`harbor verifier exit: ${verify.code}\n`);
+  if (verification.total !== undefined) {
+    process.stdout.write(`verifier: ${verification.passed}/${verification.total} passed, reward=${verification.reward ?? 'unknown'}\n`);
+  }
   process.exitCode = verify.code;
 }
 
