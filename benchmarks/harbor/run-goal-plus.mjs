@@ -59,6 +59,24 @@ async function copyWorkspaceIntoTask(workspace, task) {
   }
 }
 
+async function installHarborSkill(config, manifest) {
+  const skill = path.join(repoRoot, 'skills', 'harbor');
+  for (const staffId of Object.values(manifest.staffIdMap)) {
+    const target = path.join(
+      config,
+      'apps',
+      'agentoffice',
+      'staffs',
+      staffId,
+      'agent',
+      'skills',
+      'harbor',
+    );
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.cp(skill, target, { recursive: true, force: true });
+  }
+}
+
 async function findFiles(root, names, result = []) {
   let entries;
   try {
@@ -144,6 +162,7 @@ async function main() {
   if (clone.code !== 0) throw new Error(`opendesk-group clone failed (${clone.code})`);
 
   const manifest = JSON.parse(await fs.readFile(path.join(config, 'clone-manifest.json'), 'utf8'));
+  await installHarborSkill(config, manifest);
   const runResult = await run(group, [
     'run',
     '--opendesk', opendesk,

@@ -4,10 +4,12 @@ This adapter keeps Harbor-specific orchestration outside the OpenDesk source
 repository:
 
 1. Clone an existing five-person AgentOffice Flow into an isolated config.
-2. Run the native OpenDesk runtime through `opendesk-group run`.
-3. Copy the resulting workspace into the task's `environment/` directory,
+2. Install the repository's shared `skills/harbor/SKILL.md` into every cloned
+   staff profile.
+3. Run the native OpenDesk runtime through `opendesk-group run`.
+4. Copy the resulting workspace into the task's `environment/` directory,
    which Harbor uses as the container `/app` input.
-4. Run Harbor with the `nop` agent so only the official task verifier runs.
+5. Run Harbor with the `nop` agent so only the official task verifier runs.
 
 The adapter does not add CLI flags or runtime branches to OpenDesk. The source
 config and Flow are supplied explicitly, and the trajectory is kept alongside
